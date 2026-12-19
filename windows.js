@@ -620,8 +620,8 @@
   stageOn=on;one(".machine").classList.toggle("p01-stage-mode",on);stage.hidden=!on;deck.hidden=false;
   if(on){
    const seq=one("#gridDetails");sequenceWasOpen=seq.open;sequenceHome=document.createComment("performance sequence home");seq.before(sequenceHome);seqSlot.append(seq);seq.open=true;
-   const timelineDock=one(".p01-sequence-dock");timelineHome=document.createComment("performance timeline home");timelineDock.before(timelineHome);one(".p01-grid-panel").append(timelineDock);
-   const notation=one(".p01-notation");notationHome=document.createComment("performance notation home");notation.before(notationHome);timelineDock.before(notation);
+   const timelineDock=one(".p01-sequence-dock");timelineHome=document.createComment("performance timeline home");timelineDock.before(timelineHome);one("#performanceInfo").append(timelineDock);
+   const notation=one(".p01-notation");notationHome=document.createComment("performance notation home");notation.before(notationHome);one(".p01-grid-panel").append(notation);
    showTimeline(true);dockView("fill");followPausedUntil=0;lastPresentedAt=0;preparing=null;announce("ready","Ready to perform","Press Play to hear and see each change.");renderUpcoming(null,false);
   }else{
    hideLearning();learningChanges.clear();restoreDock();dockName=null;if(sequenceHome){const seq=one("#gridDetails");sequenceHome.replaceWith(seq);seq.open=sequenceWasOpen;sequenceHome=null}
