@@ -7,7 +7,7 @@
  const windows=new Map(),activePointers=new Map();let active=null;
  let followPausedUntil=0,followScrollUntil=0;
  const now=()=>Date.now(),IDLE_MS=5*60*1000;
- const windowIcons={transport:"⏱️",performance:"⚡",synth:"🎹",ms:"🔉",rhythm:"🎼",kit:"🧰",drums:"💥",variation:"🎲",levels:"🎚️",compressor:"🗜️",sequence:"🟩"};
+ const windowIcons={transport:"⏱️",performance:"⚡",synth:"🎹",ms:"🔉",rhythm:"🎼",kit:"🧰",drums:"💥",variation:"🎲",levels:"🎚️",compressor:"🗜️",sequence:"🟩",masterfx:"🌀"};
  const eventIcons={mute:"🔇",solo:"🎧",fill:"🥁",repeat:"🔁",hall:"🏛️",clap:"👏",delay:"🕰️",release:"✂️",filters:"🔻",synth:windowIcons.levels,tempo:windowIcons.transport,rhythm:windowIcons.rhythm,compressor:windowIcons.compressor,drums:windowIcons.drums,synthdesign:windowIcons.synth,basspattern:"🎸",melodypattern:"🎵",arppattern:"✨",swing:"🪇",kit:windowIcons.kit,variation:windowIcons.variation,sequence:windowIcons.sequence,ready:"⚡"};
  function eventIcon(name){return eventIcons[String(name).replace(/^manual:/,"")]||"⚡"}
  function eventLabel(name,label){return eventIcon(name)+" "+label}
@@ -81,7 +81,7 @@
  function organizeWindows(){
   reorderUnlocked(items=>items.sort((a,b)=>a.title.localeCompare(b.title,"en")));
  }
- const groupOrder=["synth","drums","performance","compressor","ms","levels","transport","rhythm","kit","sequence","variation"];
+ const groupOrder=["synth","drums","performance","compressor","masterfx","ms","levels","transport","rhythm","kit","sequence","variation"];
  function sortGroups(){
   reorderUnlocked(items=>items.sort((a,b)=>groupOrder.indexOf(a.key)-groupOrder.indexOf(b.key)));
  }
@@ -116,11 +116,13 @@
  create("variation","Change style & variations","🎲","theme-variation",arrangement);
  create("levels","Mixer","🎚️","theme-v27-yellow",one(".voice-volume-panel"),{heading:"h2"});
  create("compressor","Multiband compressor","🎛️","theme-v27-orange",one(".multiband-panel"));
+ create("masterfx","Master FX","🌀","theme-v27-orange",one(".master-fx-panel"));
  create("sequence","Step sequencer","▦","theme-sequence",one("#gridDetails"),{closed:true,heading:"h2"});
  // Start every session in a compact alphabetical layout.
  organizeWindows();
  top.remove();controls.remove();
- one("#collapseAllWindows").onclick=closeWindows;one("#sortWindowGroups").onclick=sortGroups;
+ one("#collapseAllWindows").onclick=closeWindows;one("#sortWindowGroups").onclick=sortGroups;one("#sortAlphabetical").onclick=organizeWindows;
+ one("#p01CollapseWindows").onclick=closeWindows;one("#p01SortWindows").onclick=organizeWindows;
  // A compact always-available transport button, without duplicating playback state.
  const quick=one("#quickPlay"),play=one("#play");
  function updateQuick(){const playing=play.getAttribute("aria-pressed")==="true";quick.textContent=playing?"⏹ STOP":"▶ PLAY";quick.setAttribute("aria-pressed",String(playing));quick.disabled=play.disabled}
@@ -165,11 +167,40 @@
   const sticky=one(".machine>.brand")?.getBoundingClientRect().height||0;
   window.scrollTo({top:Math.max(0,window.scrollY+target.getBoundingClientRect().top-sticky-12),behavior:"instant"});
  }
- let stageOn=false,dockName=null,docked=null,sequenceHome=null,sequenceWasOpen=false,followScene=null,followQueue=[],followBar=-1,followBeat=-1,lastFollow=false,lastNarration="",lastPresentedAt=0,preparing=null,queueSignature="";
+ let stageOn=false,dockName=null,docked=null,sequenceHome=null,timelineHome=null,notationHome=null,sequenceWasOpen=false,followScene=null,followQueue=[],followBar=-1,followBeat=-1,lastFollow=false,lastNarration="",lastPresentedAt=0,preparing=null,queueSignature="";
  const FOCUS_MS=10000;
  let consolePast=[],consoleCurrent=new Map(),consoleSignature="",consoleWasRunning=false;
  let consoleRows=[[],[],[]],tickerLanes=[],tickerFrame=0,tickerLast=0,tickerScroll=false;
  let tickerQueue=[],tickerSentence=null,tickerMessages=new Map(),tickerSeen=new Set(),tickerCandidates=[],tickerCycle=0;
+ let tickerPlanClock=null,tickerShown=new Map();
+ const TICKER_LINE_SECONDS=6;
+ const tickerPlanKey=e=>e.name+"|"+e.bar;
+ function secondsToEvent(entry){
+  if(!tickerPlanClock)return 999;
+  const elapsed=Math.max(0,(now()-tickerPlanClock.time)/1000);
+  return ((entry.bar-tickerPlanClock.bar)*4-tickerPlanClock.beat)*60/tickerPlanClock.bpm-elapsed;
+ }
+ function chooseTickerCandidate(){
+  if(!tickerCandidates.length)return null;
+  const clock=now(),lead=TICKER_LINE_SECONDS*3-1.5;
+  const recent=c=>clock-(tickerShown.get(tickerKey(c.entry))??-1e9);
+  // Admit upcoming messages approximately 2½–3 lanes before their scheduled bar.
+  // A near-deadline copy can follow an earlier preview, but not immediately repeat it.
+  const due=tickerCandidates.filter(c=>c.phase===2&&secondsToEvent(c.entry)>=0&&secondsToEvent(c.entry)<=lead+4&&recent(c)>10000)
+   .sort((a,b)=>Math.abs(secondsToEvent(a.entry)-lead)-Math.abs(secondsToEvent(b.entry)-lead));
+  if(due.length)return due[0];
+  // Live changes with no matching preview still enter at the bottom immediately.
+  const urgent=tickerCandidates.find(c=>c.phase===1&&recent(c)>18000&&![...tickerMessages.values()].some(g=>[...g].some(m=>m.phase===1&&m.entry.name===c.entry.name&&m.nodes.size)));
+  if(urgent)return urgent;
+  // Keep the conveyor occupied with genuine past and future messages, rather
+  // than continually injecting repeated red copies at the bottom.
+  const order=++tickerCycle%3===0?[0,2,1]:[2,0,1];
+  for(const phase of order){
+   const pool=tickerCandidates.filter(c=>c.phase===phase).sort((a,b)=>recent(b)-recent(a));
+   if(pool.length)return pool[0];
+  }
+  return null;
+ }
  const consoleIds=["p01ConsolePast","p01ConsoleCurrent","p01ConsoleNext"];
  const tickerKey=e=>e.active?[e.name,e.title,e.detail,"active"].join("|"):[e.bar,e.name,e.title,e.detail].join("|");
  let eventSequence=0;
@@ -203,7 +234,7 @@
  }
  function resetTicker(){
   if(tickerFrame)cancelAnimationFrame(tickerFrame);tickerFrame=0;tickerLast=0;tickerLanes=[];
-  tickerQueue=[];tickerSentence=null;tickerMessages.clear();tickerSeen.clear();tickerCandidates=[];tickerCycle=0;
+  tickerQueue=[];tickerSentence=null;tickerMessages.clear();tickerSeen.clear();tickerCandidates=[];tickerCycle=0;tickerShown.clear();
   one("#p01Ticker").replaceChildren();
  }
  function setTickerPhase(message,phase){
@@ -240,8 +271,8 @@
    const prev=tickerSentence;tickerSentence=null;forgetTickerMessageIfPresent(prev);
    if(!tickerQueue.length&&tickerCandidates.length){
     // Continue the live feed in quiet moments rather than freezing the screen.
-    const next=tickerCandidates[tickerCycle++%tickerCandidates.length];
-    enqueueTicker(next.entry,next.phase,true);
+    const next=chooseTickerCandidate();
+    if(next){tickerShown.set(tickerKey(next.entry),now());enqueueTicker(next.entry,next.phase,true)}
    }
    tickerSentence=tickerQueue.shift()||null;
   }
@@ -261,7 +292,7 @@
  function animateTicker(t){
   tickerFrame=0;if(!tickerScroll||!stageOn)return;
   const dt=tickerLast?Math.min(.10,(t-tickerLast)/1000):0;tickerLast=t;
-  const speed=window.innerWidth<650?95:155;
+  const speed=Math.max(20,(tickerLanes[5]?.node.clientWidth||320)/TICKER_LINE_SECONDS);
   // First move every individual word left. Once its right edge leaves a
   // line, send that same word to the right of the immediately higher line.
   // There is no grouping, recycling within pairs, or jumping between phases.
@@ -284,37 +315,14 @@
   }
   tickerFrame=requestAnimationFrame(animateTicker);
  }
- function renderConsoleOutput(rows,force=false){
-  consoleRows=rows;
-  // Current events receive their identities before entering the moving feed.
-  for(const e of rows[1])eventNumber(e,1);
-  const animate=one("#p01Prompter").getAttribute("aria-pressed")==="true"&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const root=one(".p01-console");root.classList.toggle("ticker-on",animate);
-  if(!animate){
-   tickerScroll=false;resetTicker();
-   for(const [phase,id] of consoleIds.entries()){
-    const nodes=Array.from({length:4},(_,i)=>{const n=createConsoleLine(rows[phase][i]);if(!rows[phase][i]&&i===0)n.textContent=phase===0?"No completed events yet":phase===1?"Waiting for playback":"No planned event";return n});
-    one("#"+id).replaceChildren(...nodes);
-   }
-   return;
-  }
-  tickerScroll=true;initTicker();
-  const phases=new Map();
-  for(const phase of [0,2,1])for(const entry of rows[phase])phases.set(tickerKey(entry),phase);
-  // Color follows the event's actual status, independently of its position.
-  // Every word remains on its own uninterrupted six-line path.
-  for(const [key,messages] of tickerMessages)for(const message of messages){
-   const exact=phases.get(key);
-   const current=rows[1].find(e=>e.name===message.entry.name&&e.bar===message.entry.bar);
-   const phase=exact??(current&&message.originPhase===2?1:message.phase===1||message.phase===2?0:message.phase);
-   setTickerPhase(message,phase);
-  }
-  tickerCandidates=[];
-  for(const phase of [1,2,0])for(const entry of rows[phase]){
-   if(phase!==0)tickerCandidates.push({entry,phase});
-   enqueueTicker(entry,phase);
-  }
-  if(!tickerFrame){tickerLast=0;tickerFrame=requestAnimationFrame(animateTicker)}
+ function renderConsoleOutput(rows){
+  consoleRows=rows;tickerScroll=false;resetTicker();
+  const root=one(".p01-console");root.classList.remove("ticker-on");root.classList.add("p01-console-static");
+  for(const group of root.querySelectorAll(".p01-console-group"))group.hidden=group.dataset.status!=="current";
+  const current=rows[1][0]||null;
+  const node=current?createConsoleLine(current):createConsoleLine({name:"ready",title:"Ready",detail:"Waiting for activity"});
+  node.classList.add("p01-current-line");one("#p01ConsoleCurrent").replaceChildren(node);
+  one("#p01Ticker").hidden=true;
  }
  const CONSOLE_MS=5000;
  function archiveConsole(item){
@@ -334,8 +342,72 @@
    recordConsole(name,scene.bar,title,detail);
   }
  }
+ function renderStatusScreens(scene,current,upcoming){
+  const toBars=(host,items)=>{
+   const values=items.slice(0,5);
+   while(host.children.length>values.length)host.lastElementChild.remove();
+   values.forEach(([label,value,max=100,min=0,isVolume=false],i)=>{
+    const numeric=Number(value)||0;let row=host.children[i];
+    if(!row){
+     row=document.createElement("div");row.className="p01-mini-bar-row";
+     const name=document.createElement("span"),track=document.createElement("span"),fill=document.createElement("i"),zoom=document.createElement("button"),range=document.createElement("small");
+     track.className="p01-mini-bar";track.append(fill);zoom.type="button";zoom.className="p01-bar-zoom";zoom.textContent="FULL";zoom.setAttribute("aria-pressed","false");range.className="p01-bar-range";
+     row.append(name,track,zoom,range);host.append(row);
+     zoom.onclick=()=>{row.dataset.zoom=row.dataset.zoom!=="true"?"true":"false";delete row.dataset.center;renderStatusScreens(followScene,consoleRows[1],consoleRows[2])};
+    }
+    if(row.dataset.label!==label){row.dataset.label=label;delete row.dataset.center}
+    const zoom=row.dataset.zoom==="true",span=Math.max(.01,(max-min)*.2);
+    let center=Number(row.dataset.center);if(!Number.isFinite(center)||!row.dataset.center)center=numeric;
+    if(zoom&&(numeric<center-span*.48||numeric>center+span*.48))center=Math.max(min+span/2,Math.min(max-span/2,numeric));
+    if(zoom)row.dataset.center=String(center);
+    const lo=zoom?Math.max(min,Math.min(max-span,center-span/2)):min,hi=zoom?Math.min(max,lo+span):max;
+    const fmt=n=>Math.round(n*10)/10;
+    row.children[0].textContent=label+" · "+(isVolume?"VOL. ":"")+fmt(numeric);row.children[1].firstElementChild.style.width=Math.max(0,Math.min(100,100*(numeric-lo)/Math.max(.01,hi-lo)))+"%";
+    row.children[2].textContent=zoom?"ZOOM":"FULL";row.children[2].setAttribute("aria-pressed",String(zoom));row.children[2].setAttribute("aria-label",label+" graph: "+(zoom?"zoomed range, switch to full range":"full range, zoom in"));
+    row.children[3].textContent=fmt(lo)+"–"+fmt(hi)+(label==="BPM"||label==="Tempo"?" BPM":max===100?"%":"");
+   });
+  };
+  const pending=preparing||followQueue.map(name=>({name,bar:scene?.bar+1,detail:"Queued live change"}))[0]||upcoming?.[0];
+  const previewTitle=one("#p01PreviewTitle"),previewDetail=one("#p01PreviewDetail");
+  if(pending){
+   const label=followTargets[pending.name]?.label||pending.name;
+   previewTitle.textContent=(pending.name==="rhythm"?"🎼 ":eventIcon(pending.name)+" ")+label.toUpperCase();
+   const detail=pending.detail||pending.title||"Next bar";
+   previewDetail.textContent=(pending.bar?"BAR "+String(pending.bar).padStart(2,"0")+" · ":"")+detail;
+   const queued=pending.name==="rhythm"?scene?.queuedRhythmName:pending.name==="basspattern"?scene?.queuedBass!==null?bassPatterns[scene.queuedBass]?.name:null:pending.name==="melodypattern"?scene?.queuedMelody!==null?melodicPatterns[scene.queuedMelody]?.name:null:pending.name==="arppattern"?scene?.queuedArp!==null?arpPatterns[scene.queuedArp]?.name:null:null;
+   if(queued)previewDetail.textContent=(scene?.[pending.name==="rhythm"?"rhythmName":pending.name==="basspattern"?"bassPatternName":pending.name==="melodypattern"?"melodyPatternName":"arpPatternName"]||"Current")+" → "+queued;
+   const f=scene?.faders?.[pending.name]||[];toBars(one("#p01PreviewBars"),f.map(x=>[x.label,x.target??x.value,x.max??100,x.min??0,pending.name==="synth"]));
+  }else{previewTitle.textContent="WAITING FOR NEXT CHANGE";previewDetail.textContent="Live events appear here before they happen";toBars(one("#p01PreviewBars"),[])}
+  const active=current?.[0]||null,title=one("#p01ActiveTitle"),detail=one("#p01ActiveDetail");
+  if(active){title.textContent=eventIcon(active.name)+" "+active.title.toUpperCase();detail.textContent=active.detail||"Active now"}
+  else{title.textContent=eventIcon("ready")+" READY";detail.textContent=scene?"Playing · "+(scene.rhythmName||"current rhythm"):"Press Play to start the performance"}
+  let faders=scene?.faders?.[active?.name]||scene?.faders?.[dockName]||[];
+  let bars=faders.map(x=>[x.label,x.value,x.max??100,x.min??0,(active?.name||dockName)==="synth"]);
+  if(active?.name==="masterfx")bars=(scene?.fxLive?Object.entries(scene.fxLive).map(([k,v])=>[k,Number(v)*100]):[]);
+  if(active?.name==="swing")bars=[["Swing",scene?.swing||13,45,0]];
+  if(active?.name==="tempo")bars=[["Tempo",scene?.bpm||90,220,40]];
+  if(active?.name==="release")bars=[["Release",scene?.tight||scene?.release?.split("|")[1]||100,100,0]];
+  if(active?.name==="hall")bars=[["Reverb",scene?.wet||0,100,0]];
+  if(active?.name==="delay")bars=[["Delay",scene?.delay||0,100,0]];
+  if(active?.name==="compressor")bars=[["Compression",scene?.mbTrim?Math.max(1,50+scene.mbTrim*5):50],["Output match",50]];
+  if(!bars.length)bars=[["Bass 1",scene?.faders?.synth?.[0]?.value??0,100,0,true],["Bass 2",scene?.faders?.synth?.[1]?.value??0,100,0,true],["Arp",scene?.faders?.synth?.[2]?.value??0,100,0,true]];
+  toBars(one("#p01ActiveBars"),bars);
+  one("#p01ReleaseDetail").textContent=scene?.tight?"Tight release · "+scene.tight+"%":"Global "+(scene?.release?.split("|")[1]||100)+"%";
+  toBars(one("#p01ReleaseBars"),[["Release",scene?.tight||Number(scene?.release?.split("|")[1])||100]]);
+  one("#p01ReverbDetail").textContent="Hall · "+(scene?.wet||0)+"% · clap separate";
+  toBars(one("#p01ReverbBars"),[["Wet",scene?.wet||0]]);
+  one("#p01DelayDetail").textContent="Synced · "+(scene?.delay||0)+"%";
+  toBars(one("#p01DelayBars"),[["Wet",scene?.delay||0]]);
+  const displayedTempo=scene?.bpm??Number(one("#bpm").value)??90;
+  one("#p01TempoTitle").textContent=displayedTempo+" BPM";
+  one("#p01TempoDetail").textContent=scene?.tempoTarget!==null&&scene?.tempoTarget!==undefined?"Ramping to "+scene.tempoTarget+" BPM":"Steady tempo";
+  toBars(one("#p01TempoBars"),[["BPM",displayedTempo,220,40]]);
+ }
  function renderTerminal(scene){
   const clock=now();
+  if(scene){
+   if(!tickerPlanClock||tickerPlanClock.bar!==scene.bar||tickerPlanClock.beat!==scene.beat||tickerPlanClock.bpm!==scene.bpm)tickerPlanClock={bar:scene.bar,beat:scene.beat,bpm:Math.max(40,scene.bpm),time:clock};
+  }else tickerPlanClock=null;
   // A current adjustment remains red for five seconds; after that it is a
   // completed event. Ongoing active effects can still occupy empty red slots.
   if(!scene&&consoleWasRunning){
@@ -373,9 +445,10 @@
   }
   for(const event of scene?.upcoming||plannedPerformanceWindows())if(!scene||event.bar>scene.bar)addNext(event.name,event.bar,event.detail);
   upcoming.sort((a,b)=>a.bar-b.bar);
-  const rows=[consolePast.slice(0,4),current.slice(0,4),upcoming.slice(0,4)];
+  const rows=[[],current.slice(0,12),upcoming.slice(0,12)];
+  renderStatusScreens(scene,current,upcoming);
   const sig=JSON.stringify(rows.map(row=>row.map(({name,bar,title,detail})=>({name,bar,title,detail}))));
-  if(sig===consoleSignature){if(tickerScroll&&!tickerFrame&&stageOn){tickerLast=0;tickerFrame=requestAnimationFrame(animateTicker)}return}consoleSignature=sig;
+  if(sig===consoleSignature)return;consoleSignature=sig;
   renderConsoleOutput(rows);
  }
  const stage=one("#p01Stage"),slot=one("#p01ControlSlot"),seqSlot=one("#p01SequenceSlot");
@@ -393,6 +466,7 @@
   tempo:{key:"transport",target:".transport-panel",label:"Transport · tempo"},
   rhythm:{key:"rhythm",target:".preset-panel",label:"Rhythms"},
   compressor:{key:"compressor",target:".multiband-panel",label:"Multiband compressor"},
+  masterfx:{key:"masterfx",target:".master-fx-panel",label:"Mix FX · flanger · phaser · bit crusher"},
   drums:{key:"drums",target:".drum-sound-panel",label:"Drum sound design"},
   synthdesign:{key:"synth",target:".synth-combined",label:"Bass 1 · Bass 2 · Arp"},
   basspattern:{key:"synth",target:".bass-design-panel",label:"Bass 1 · pattern"},
@@ -403,14 +477,14 @@
   variation:{key:"variation",target:".arrangement-panel",label:"Change style & variation"}
  };
  const viewLabel=one("#p01View"),narration=one("#p01Narration"),prompter=one("#p01Prompter");
- prompter.onclick=()=>{const on=prompter.getAttribute("aria-pressed")!=="true";prompter.setAttribute("aria-pressed",String(on));prompter.textContent="PROMPTER · "+(on?"ON":"OFF");narration.classList.toggle("no-motion",!on);renderConsoleOutput(consoleRows,true)};
+ prompter.onclick=()=>{};
  function announce(tone,title,detail="",tag=""){
   const sig=[tone,title,detail,tag].join("|");if(lastNarration===sig)return;
   lastNarration=sig;narration.dataset.tone=tone;
   one("#p01NarrationKind").textContent=eventLabel(tone,tag||followTargets[tone]?.label.toUpperCase()||"PERFORMANCE 01");
   const titleNode=one("#p01NarrationTitle");titleNode.textContent=title;one("#p01NarrationDetail").textContent=detail;
   if(tag==="LIVE CONTROL"&&followScene){recordConsole("manual:"+tone,followScene.bar,title,detail);renderTerminal(followScene)}
-  titleNode.classList.remove("p01-prompt-motion");void titleNode.offsetWidth;titleNode.classList.add("p01-prompt-motion");
+  titleNode.classList.remove("p01-prompt-motion");
  }
  function describeEvent(name,s){
   const label=followTargets[name]?.label||name;
@@ -428,6 +502,7 @@
    compressor:[s.comp==="Off"?"Removing multiband compressor":s.compAuto?"Adding multiband compressor":"Adjusting multiband compressor",s.comp==="Off"?"Returning to uncompressed master dynamics.":s.comp+" · low, mid and high bands"+(s.compAuto?" · automatic":" · manual")],
    drums:[s.tuneVoice!==null?"Changing the drum sound · "+s.tuneName:"Changing the drum sound design",s.tuneVoice!==null?"Temporary pitch "+(s.tuneOffset>0?"+":"")+s.tuneOffset+" semitones":s.drumName+" · "+s.drumSample+" · "+s.drumTune+" st"],
    synth:["Adjusting the mixer",s.synthLevels],
+   synthdesign:["Changing bass and arp sounds",s.soundNames],
    tempo:[s.tempoTarget!==null?"Gradually changing the tempo":"Changing the tempo",s.bpm+" BPM"+(s.tempoTarget!==null?" · target "+s.tempoTarget+" BPM · 1 BPM / 2 bars":"")+(s.halfTempo?" · half tempo":"")+(s.rit?" · ritardando":"")],
    rhythm:[s.queuedRhythm!==null?"Queuing a new rhythm":"Changing the rhythm",s.queuedRhythm!==null?s.queuedRhythmName+" · next bar":s.rhythmName],
    basspattern:[s.queuedBass!==null?"Queuing Bass 1 pattern":"Changing Bass 1 pattern",s.queuedBass!==null?bassPatterns[s.queuedBass].name+" · next bar":s.bassPatternName],
@@ -513,7 +588,7 @@
   const step=()=>{
    const elapsed=now()-start,p=Math.max(0,Math.min(1,(elapsed-900)/5000)),ease=(1-Math.cos(Math.PI*p))/2;
    for(const {f,thumb,value} of data){const v=f.from+(f.to-f.from)*ease;thumb.style.left=(100*(v-f.min)/(f.max-f.min))+"%";value.textContent=fmt(v,f)}
-   one("#p01LearningStatus").textContent=elapsed<900?"Starting setting · demonstration":p<1?"Moving toward target · demonstration":"Target setting · live controls below";
+   one("#p01LearningStatus").textContent=elapsed<900?"Starting value":p<1?"Fader moving toward target":"Target reached · live controls below";
    if(elapsed<8000&&stageOn&&dockName===name)learningFrame=requestAnimationFrame(step);else learningFrame=0;
   };
   step();return true;
@@ -542,13 +617,17 @@
  }
  function setPerformanceStage(on){
   if(on===stageOn)return;
-  stageOn=on;one(".machine").classList.toggle("p01-stage-mode",on);stage.hidden=!on;deck.hidden=on;
+  stageOn=on;one(".machine").classList.toggle("p01-stage-mode",on);stage.hidden=!on;deck.hidden=false;
   if(on){
    const seq=one("#gridDetails");sequenceWasOpen=seq.open;sequenceHome=document.createComment("performance sequence home");seq.before(sequenceHome);seqSlot.append(seq);seq.open=true;
+   const timelineDock=one(".p01-sequence-dock");timelineHome=document.createComment("performance timeline home");timelineDock.before(timelineHome);one(".p01-grid-panel").append(timelineDock);
+   const notation=one(".p01-notation");notationHome=document.createComment("performance notation home");notation.before(notationHome);timelineDock.before(notation);
    showTimeline(true);dockView("fill");followPausedUntil=0;lastPresentedAt=0;preparing=null;announce("ready","Ready to perform","Press Play to hear and see each change.");renderUpcoming(null,false);
   }else{
    hideLearning();learningChanges.clear();restoreDock();dockName=null;if(sequenceHome){const seq=one("#gridDetails");sequenceHome.replaceWith(seq);seq.open=sequenceWasOpen;sequenceHome=null}
    followScene=null;followQueue=[];followBar=-1;followBeat=-1;lastFollow=false;
+   if(timelineHome){timelineHome.replaceWith(one(".p01-sequence-dock"));timelineHome=null}
+   if(notationHome){notationHome.replaceWith(one(".p01-notation"));notationHome=null}
   }
  }
  for(const b of stage.querySelectorAll("[data-dock-view]")){
@@ -574,7 +653,10 @@
  }
  function changedViews(s,prev){
   const q=[],add=n=>{if(!q.includes(n))q.push(n)};
+  if(prev&&s.soundNames!==prev.soundNames)add("synthdesign");
   if(!prev||s.comp!==prev.comp||s.compAuto!==prev.compAuto)if(s.comp!=="Off"||prev?.comp&&prev.comp!=="Off")add("compressor");
+  if(prev&&(JSON.stringify(s.fxLive)!==JSON.stringify(prev.fxLive)||JSON.stringify(s.fxTarget)!==JSON.stringify(prev.fxTarget)))add("masterfx");
+  if(prev&&s.swing!==prev.swing)add("swing");
   if(prev&&(s.queuedRhythm!==prev.queuedRhythm||s.rhythm!==prev.rhythm))add("rhythm");
   if(prev&&(s.bpm!==prev.bpm||s.halfTempo!==prev.halfTempo||s.rit!==prev.rit))add("tempo");
   if(prev&&(s.bassPattern!==prev.bassPattern||s.bassPatternName!==prev.bassPatternName||s.queuedBass!==prev.queuedBass))add("basspattern");
@@ -619,6 +701,7 @@
   followPerformance(keys,follow,scene){
    if(!stageOn)return;
    one("#p01DockMode").textContent=one("#performanceFollow").getAttribute("aria-pressed")==="true"?"Follow windows on":"Manual view · follow off";
+   one("#p01ConstantTempo").textContent=(scene?.bpm||90)+" BPM";one("#p01ConstantTempo").style.setProperty("--tempo",String(Math.max(0,Math.min(1,((scene?.bpm||90)-40)/180))));
    if(!scene){
     if(followScene)announce("ready","Ready to perform","Press Play to hear and see each change.");
     hideLearning();learningChanges.clear();followScene=null;followQueue=[];followBar=-1;followBeat=-1;lastFollow=false;lastPresentedAt=0;preparing=null;renderUpcoming(null,false);return;
@@ -627,7 +710,7 @@
    const meaningful=urgent.filter(n=>n!=="synth");followScene=scene;recordSceneChanges(scene,prev,urgent);captureLearning(scene,prev,urgent);
    // Keep unshown changes in order and coalesce duplicates. The real current view is updated immediately.
    if(!prev)followQueue=urgent.slice();else if(scene.stage!==prev.stage)followQueue=[...new Set([...urgent,...followQueue])];
-   else if(meaningful.length){const priority=urgent.filter(n=>["tempo","rhythm","basspattern","melodypattern","arppattern","compressor","drums","fill","repeat","solo"].includes(n));followQueue=[...priority,...followQueue.filter(n=>!priority.includes(n)),...urgent.filter(n=>!priority.includes(n)&&!followQueue.includes(n))]}
+   else if(meaningful.length){const priority=urgent.filter(n=>["tempo","rhythm","basspattern","melodypattern","arppattern","compressor","masterfx","swing","drums","synthdesign","fill","repeat","solo","release","hall","delay"].includes(n));followQueue=[...priority,...followQueue.filter(n=>!priority.includes(n)),...urgent.filter(n=>!priority.includes(n)&&!followQueue.includes(n))]}
    else if(newBar&&!followQueue.length&&urgent.length)followQueue=urgent.slice();
    if(!follow){if(meaningful.includes(dockName))narrate(dockName,scene);lastFollow=false;renderUpcoming(scene,false);return}
    if(!lastFollow){lastFollow=true;lastPresentedAt=0;followPausedUntil=0}
@@ -641,8 +724,8 @@
    // A planned change may be previewed up to two bars in advance; stay on that window as it is applied.
    if(preparing&&scene.bar>=preparing.bar&&!urgent.includes(preparing.name)){preparing=null}
    if((!lastPresentedAt||now()-lastPresentedAt>=FOCUS_MS)&&!preparing&&(!learningDemo||now()>=learningDemo.end)){
-    const upcoming=scene.upcoming?.find(e=>e.bar>scene.bar&&e.bar-scene.bar<=2&&["tempo","rhythm","basspattern","melodypattern","arppattern","compressor","drums","delay","fill","solo"].includes(e.name));
-    const importantPending=followQueue.some(n=>["tempo","rhythm","basspattern","melodypattern","arppattern","compressor","drums","fill","repeat","solo"].includes(n));
+    const upcoming=scene.upcoming?.find(e=>e.bar>scene.bar&&e.bar-scene.bar<=2&&["tempo","rhythm","basspattern","melodypattern","arppattern","compressor","masterfx","swing","drums","delay","fill","solo"].includes(e.name));
+    const importantPending=followQueue.some(n=>["tempo","rhythm","basspattern","melodypattern","arppattern","compressor","masterfx","swing","drums","fill","repeat","solo"].includes(n));
     if(upcoming&&!importantPending&&upcoming.name!==dockName){
      preparing=upcoming;followQueue=followQueue.filter(n=>n!==upcoming.name);lastPresentedAt=now();dockView(upcoming.name);
      announce(upcoming.name,"Preparing "+followTargets[upcoming.name].label,"Bar "+upcoming.bar+" · "+upcoming.detail,"UPCOMING CHANGE");
