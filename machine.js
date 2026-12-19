@@ -2020,9 +2020,9 @@ function paintP01Monitor(fill=performanceFill(),brk=performanceBreak(fill)){
  canvas.dataset.muted=voices.filter((v,i)=>running?performanceBlocked(i,fill,brk):effectiveBlocked(i)).map(v=>v.name).join(",");
 }
 // Audio-clock scrolling timeline: future steps enter from the left, past notes leave on the right.
-let p01TimelineFrame=0,p01TimelineGeometry=null,p01ViewSteps=16,p01Motion="moving";
-try{const n=Number(localStorage.getItem("jimmy-grid-bars-v54"));if([8,16,32,64].includes(n))p01ViewSteps=n}catch{}
-function setGridViewSteps(n,save=true){n=Number(n);if(![8,16,32,64].includes(n))return;p01ViewSteps=n;for(const b of document.querySelectorAll("[data-view-steps]"))b.setAttribute("aria-pressed",String(Number(b.dataset.viewSteps)===n));if(save)try{localStorage.setItem("jimmy-grid-bars-v54",String(n))}catch{}updateTimeline()}
+let p01TimelineFrame=0,p01TimelineGeometry=null,p01ViewSteps=desktopSync?32:16,p01Motion="moving";
+try{const n=Number(localStorage.getItem("jimmy-grid-bars-v78"));if([8,16,32,64].includes(n))p01ViewSteps=n}catch{}
+function setGridViewSteps(n,save=true){n=Number(n);if(![8,16,32,64].includes(n))return;p01ViewSteps=n;for(const b of document.querySelectorAll("[data-view-steps]"))b.setAttribute("aria-pressed",String(Number(b.dataset.viewSteps)===n));if(save)try{localStorage.setItem("jimmy-grid-bars-v78",String(n))}catch{}updateTimeline()}
 const nowPositionChoices=["left","fromSixteenth","fromEighth","fromBeat","half","one","two","middle","beforeSixteenth","beforeEighth","beforeBeat","beforeHalf","beforeEnd"];
 let p01NowPosition="middle";
 try{const saved=localStorage.getItem("jimmy-now-position-v54");if(nowPositionChoices.includes(saved))p01NowPosition=saved}catch{}
