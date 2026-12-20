@@ -1235,3 +1235,6 @@ footer a{color:#b7c7ae}
 
 /* Low CPU is an optional display-quality preference; audio stays unchanged. */
 .p01-control-row .cpu-toggle{min-height:36px;font-weight:800;color:#d5e5d5;background:#27372e;border-color:#6b8c71}.p01-control-row .cpu-toggle[aria-pressed=true]{background:#bce980;color:#182b19;border-color:#d5faaa}.p01-control-row{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:500px){.p01-control-row .cpu-toggle{grid-column:1/-1;min-height:34px}}
+
+/* Keep the shortcut reference visible above the performance dashboard. */
+.keyboard-help:not([hidden]){position:fixed;z-index:10000;top:50%;left:50%;transform:translate(-50%,-50%);width:min(1040px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;background:#202a24;border:2px solid #a6d685;box-shadow:0 0 0 100vmax #000b,0 15px 50px #000b;padding:18px;margin:0}.keyboard-help .section-line{position:sticky;top:-18px;z-index:1;background:#202a24;padding:8px 0}.keyboard-help .section-line button{min-height:44px;min-width:70px}@media(max-width:650px){.keyboard-help:not([hidden]){padding:12px}.keyboard-help .section-line{top:-12px}.keyboard-help .command-grid{grid-template-columns:1fr}}
